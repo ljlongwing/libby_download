@@ -352,11 +352,15 @@ class LibbyDownloader:
         else:
             book_name = _safe(m_title)
 
+        author = self.metadata.get("author", "")
+
         # Nest this book's files under their own subfolder so multiple
         # downloads into the same --out don't pile up flat.
-        self.output_dir = self._base_output_dir / book_name
+        if author:
+            self.output_dir = self._base_output_dir / _safe(author) / book_name
+        else:
+            self.output_dir = self._base_output_dir / book_name
         self.output_dir.mkdir(parents=True, exist_ok=True)
-
         await self._download_all(book_name)
         await self._verify_duration_and_refetch(active, book_name)
         self._write_cue(book_name)
