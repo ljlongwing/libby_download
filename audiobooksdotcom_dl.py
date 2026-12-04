@@ -140,10 +140,13 @@ class AudiobooksdotcomLibrary:
                     )
                     return
 
-                print(f"Found {len(books)} owned audiobook(s):\n")
-                for index, book in enumerate(books, 1):
-                    author = f" — {book['author']}" if book["author"] else ""
-                    print(f"  {index:3}. {book['title']}{author}")
+                selection = self._prompt_selection(books)
+                for book in selection or []:
+                    print(
+                        f"\nTitle: {book['title']}\n"
+                        f"Author: {book['author'] or 'Unknown'}\n"
+                        f"Book ID: {book['book_id']}"
+                    )
             finally:
                 try:
                     await context.storage_state(path=str(SESSION_FILE))
@@ -159,6 +162,34 @@ class AudiobooksdotcomLibrary:
         except Exception as exc:
             raise RuntimeError("Could not load the Audiobooks.com library page.") from exc
 
+    def _prompt_selection(
+        self, books: list[dict[str, str]]
+    ) -> Optional[list[dict[str, str]]]:
+        """Return selected book entries, or None when the user quits."""
+        print(f"\nFound {len(books)} owned audiobook(s):\n")
+        for index, book in enumerate(books, 1):
+            author = f"  –  {book['author']}" if book["author"] else ""
+            print(f"  {index:3}. {book['title']}{author}")
+        print()
+
+        while True:
+            raw = input(
+                f"Select [1-{len(books)}] (e.g. 2 or 1,3,5-8), "
+                "'a' for all, or q to quit: "
+            ).strip()
+            if raw.lower() == "q":
+                return None
+            if raw.lower() == "a":
+                return list(books)
+
+            indices = _parse_selection(raw, len(books))
+            if indices:
+                return [books[index] for index in indices]
+            print(
+                f"  Enter number(s) between 1 and {len(books)} (e.g. 2 or 1,3,5-8), "
+                "'a' for all, or q to quit."
+            )
+
     @staticmethod
     def _find_browser() -> Optional[str]:
         candidates = [
@@ -170,6 +201,34 @@ class AudiobooksdotcomLibrary:
             Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
         ]
         return next((str(path) for path in candidates if path.exists()), None)
+
+
+def _parse_selection(raw: str, count: int) -> Optional[list[int]]:
+    """Parse numbers and ranges into a deduplicated list of 0-based indices."""
+    indices: list[int] = []
+    seen: set[int] = set()
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        match = re.fullmatch(r"(\d+)-(\d+)", part)
+        if match:
+            start, end = map(int, match.groups())
+            if start > end:
+                start, end = end, start
+            numbers = range(start, end + 1)
+        elif part.isdigit():
+            numbers = (int(part),)
+        else:
+            return None
+        for number in numbers:
+            index = number - 1
+            if not 0 <= index < count:
+                return None
+            if index not in seen:
+                seen.add(index)
+                indices.append(index)
+    return indices or None
 
 
 if __name__ == "__main__":

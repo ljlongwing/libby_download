@@ -71,3 +71,28 @@ def test_load_library_navigates_to_my_books_and_waits_for_section():
     assert page.waited_for == "#my-books"
     assert books[0]["book_id"] == "9"
     assert books[0]["title"] == "Owned Title"
+
+
+def test_prompt_selection_accepts_numbers_and_ranges(monkeypatch):
+    books = [{"title": f"Book {index}", "author": ""} for index in range(1, 5)]
+    responses = iter(["invalid", "1,3-4"])
+    monkeypatch.setattr("builtins.input", lambda _: next(responses))
+
+    selection = AudiobooksdotcomLibrary()._prompt_selection(books)
+
+    assert selection == [books[0], books[2], books[3]]
+
+
+def test_prompt_selection_accepts_all(monkeypatch):
+    books = [{"title": "Book 1", "author": ""}]
+    monkeypatch.setattr("builtins.input", lambda _: "a")
+
+    assert AudiobooksdotcomLibrary()._prompt_selection(books) == books
+
+
+def test_prompt_selection_quits(monkeypatch):
+    monkeypatch.setattr("builtins.input", lambda _: "q")
+
+    assert AudiobooksdotcomLibrary()._prompt_selection(
+        [{"title": "Book 1", "author": ""}]
+    ) is None
