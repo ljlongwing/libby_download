@@ -53,6 +53,8 @@ def test_parse_owned_books_ignores_books_outside_my_books():
             "title": "Murder for Christmas",
             "author": "Francis Duncan",
             "cover_url": "",
+            "stream_url": "",
+            "service": "Audiobooksdotcom",
         }
     ]
 
@@ -137,7 +139,7 @@ def test_output_template_rejects_unknown_tag_with_valid_tags_list(tmp_path):
         AudiobooksdotcomDownloader(str(tmp_path / "{publisher}"))
 
 
-def test_open_book_hovers_and_opens_player_popup():
+def test_open_book_dispatches_click_and_opens_player_popup(monkeypatch):
     class _Locator:
         def __init__(self):
             self.hovered = False
@@ -161,9 +163,18 @@ def test_open_book_hovers_and_opens_player_popup():
         async def click(self, **kwargs):
             self.clicked = True
 
+        async def dispatch_event(self, event, **kwargs):
+            self.clicked = True
+
+        async def get_attribute(self, name):
+            return "https://stream.audiobooks.com/test.mp3"
+
     class _Popup:
         async def wait_for_load_state(self, *args, **kwargs):
             pass
+
+        def locator(self, selector):
+            return _Locator()
 
     class _PopupInfo:
         @property
@@ -194,8 +205,11 @@ def test_open_book_hovers_and_opens_player_popup():
     page = _Page()
     page.card.locator = lambda selector: page.play_button
 
+    downloader = AudiobooksdotcomDownloader()
+    monkeypatch.setattr(downloader, "_download_book", lambda book: None)
+
     opened = asyncio.run(
-        AudiobooksdotcomDownloader()._open_book(
+        downloader._open_book(
             page, {"book_id": "321124", "title": "Murder for Christmas"}
         )
     )
@@ -204,7 +218,6 @@ def test_open_book_hovers_and_opens_player_popup():
     assert page.locator_calls[0][0] == 'a[data-bookid="321124"]'
     assert page.locator_calls[1][0] == "div.book"
     assert page.locator_calls[1][1]["has"] is not None
-    assert page.card.hovered is True
     assert page.play_button.clicked is True
 
 

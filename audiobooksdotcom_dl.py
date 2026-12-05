@@ -150,7 +150,6 @@ class AudiobooksdotcomDownloader:
     def __init__(
         self,
         output_dir: str = "./audiobooksdotcom_downloads",
-        ffmpeg: Optional[str] = None,
         headless: bool = False,
     ) -> None:
         self.output_template = output_dir
@@ -158,7 +157,6 @@ class AudiobooksdotcomDownloader:
         self.output_dir = Path(output_dir)
         if not self._output_template_tags:
             self.output_dir.mkdir(parents=True, exist_ok=True)
-        self.ffmpeg = ffmpeg
         self.headless = headless
 
     def _book_output_dir(self, book: dict[str, str]) -> Path:
@@ -502,11 +500,10 @@ if __name__ == "__main__":
         default="./audiobooksdotcom_downloads",
         type=_validate_output_template_arg,
     )
-    parser.add_argument("--ffmpeg", help="Path to ffmpeg binary")
     parser.add_argument("--headless", action="store_true")
     args = parser.parse_args()
 
-    downloader = AudiobooksdotcomDownloader(args.out, ffmpeg=args.ffmpeg, headless=args.headless)
+    downloader = AudiobooksdotcomDownloader(args.out, headless=args.headless)
 
 
     try:
