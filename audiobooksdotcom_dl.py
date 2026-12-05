@@ -7,10 +7,15 @@ import os
 import re
 import sys
 from html.parser import HTMLParser
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Optional
+from urllib.parse import urljoin, urlparse
 
-from playwright.async_api import Page, async_playwright
+import requests
+from mutagen.id3 import APIC, TALB, TIT2, TPE1, TPE2, TRCK, ID3
+from mutagen.mp4 import MP4, MP4Cover
+from mutagen.mp3 import MP3
+from playwright.async_api import Page, TimeoutError as PlaywrightTimeoutError, async_playwright
 
 
 BASE_URL = "https://www.audiobooks.com"
@@ -45,13 +50,27 @@ class _OwnedBooksParser(HTMLParser):
             self._library_div_depth += 1
             if self._book is None and "book" in classes:
                 self._book_div_depth = self._library_div_depth
-                self._book = {"book_id": "", "title": "", "author": ""}
+                self._book = {
+                    "book_id": "",
+                    "title": "",
+                    "author": "",
+                    "cover_url": "",
+                    "stream_url": "",
+                }
 
         if self._book is None:
             return
 
         if tag == "a" and attributes.get("data-bookid"):
             self._book["book_id"] = attributes["data-bookid"] or ""
+        if "book__cover" in classes:
+            cover_match = re.search(
+                r"""url\(\s*['"]?([^'")]+)['"]?\s*\)""",
+                attributes.get("style") or "",
+                re.IGNORECASE,
+            )
+            if cover_match:
+                self._book["cover_url"] = urljoin(BASE_URL, cover_match.group(1).strip())
         if "book__info__title" in classes:
             self._capture = ("title", tag, [])
             self._book["title"] = attributes.get("title") or ""
@@ -92,13 +111,21 @@ def _parse_owned_books(html: str) -> list[dict[str, str]]:
     return sorted(parser.books, key=lambda book: book["title"].casefold())
 
 
-class AudiobooksdotcomLibrary:
-    def __init__(self, headless: bool = False) -> None:
+class AudiobooksdotcomDownloader:
+    def __init__(
+        self,
+        output_dir: str = "./audiobooksdotcom_downloads",
+        ffmpeg: Optional[str] = None,
+        headless: bool = False,
+    ) -> None:
+        self.output_dir = Path(output_dir)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        self.ffmpeg = ffmpeg
         self.headless = headless
 
     async def run(self) -> None:
         print("\n" + "=" * 60)
-        print("  Audiobooks.com Owned Library")
+        print("  Audiobooks.com Audiobook Downloader (Educational Use Only)")
         print("=" * 60 + "\n")
 
         async with async_playwright() as playwright:
@@ -142,11 +169,8 @@ class AudiobooksdotcomLibrary:
 
                 selection = self._prompt_selection(books)
                 for book in selection or []:
-                    print(
-                        f"\nTitle: {book['title']}\n"
-                        f"Author: {book['author'] or 'Unknown'}\n"
-                        f"Book ID: {book['book_id']}"
-                    )
+                    self._download_cover(book)
+                    await self._open_book(page, book)
             finally:
                 try:
                     await context.storage_state(path=str(SESSION_FILE))
@@ -190,18 +214,207 @@ class AudiobooksdotcomLibrary:
                 "'a' for all, or q to quit."
             )
 
-    @staticmethod
-    def _find_browser() -> Optional[str]:
+    def _find_browser(self) -> Optional[str]:
         candidates = [
+            # Linux
+            #Path("/usr/bin/brave-browser"),
+            #Path("/usr/bin/brave"),
             Path("/usr/bin/google-chrome"),
             Path("/usr/bin/google-chrome-stable"),
+            #Path("/usr/bin/chromium-browser"),
             Path("/usr/bin/chromium"),
-            Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
-            Path.home() / r"AppData\Local\Google\Chrome\Application\chrome.exe",
-            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            # Windows
+            #Path(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe"),
+            #Path.home() / r"AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe",
+            #Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+            # macOS
+            #Path("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
+            #Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
         ]
-        return next((str(path) for path in candidates if path.exists()), None)
+        return next((str(p) for p in candidates if p.exists()), None)
 
+    def _download_cover(self, book: dict[str, str]) -> Optional[Path]:
+        cover_url = book.get("cover_url")
+        if not cover_url:
+            print(f"  Warning: no cover URL found for {book.get('title') or 'Unknown'}.")
+            return None
+
+        book_dir = self.output_dir / _safe(book.get("title", ""))
+        book_dir.mkdir(parents=True, exist_ok=True)
+        cover_path = book_dir / "coverArt.jpg"
+        if cover_path.exists():
+            return cover_path
+
+        try:
+            response = requests.get(cover_url, timeout=30)
+            response.raise_for_status()
+            cover_path.write_bytes(response.content)
+            print(f"  Downloaded cover: {cover_path}")
+            return cover_path
+        except requests.RequestException as exc:
+            print(f"  Warning: cover download failed for {book.get('title') or 'Unknown'}: {exc}")
+            return None
+
+    def _download_book(self, book: dict[str, str]) -> Optional[Path]:
+        stream_url = book.get("stream_url", "")
+        if not stream_url:
+            print(f"  Warning: no stream URL found for {book.get('title') or 'Unknown'}.")
+            return None
+        ext = PurePosixPath(urlparse(stream_url).path).suffix
+        print(f"stream ext {ext}", flush=True)
+
+        book_dir = self.output_dir / _safe(book.get("title", ""))
+        book_dir.mkdir(parents=True, exist_ok=True)
+
+        book_path = book_dir / f"{_safe(book.get('title', ''))}{ext}"
+
+        print(f"book_path {book_path}", flush=True)
+
+        if book_path.exists():
+            return book_path
+        
+        try:
+            # 10s to establish connection; 30s max stall between data packets
+            with requests.get(stream_url, stream=True, timeout=(10, 30)) as response:
+                response.raise_for_status()
+                total_bytes = int(response.headers.get("Content-Length", 0))
+                downloaded = 0
+
+                with open(book_path, "wb") as f:
+                    for chunk in response.iter_content(chunk_size=1024 * 256):  # 256 KB
+                        if not chunk:
+                            continue
+                        f.write(chunk)
+                        downloaded += len(chunk)
+                        if total_bytes:
+                            pct = downloaded * 100 / total_bytes
+                            print(
+                                f"\r  Downloading: {downloaded / 1_048_576:.1f} / "
+                                f"{total_bytes / 1_048_576:.1f} MB ({pct:.1f}%)",
+                                end="",
+                                flush=True,
+                            )
+                        else:
+                            print(
+                                f"\r  Downloading: {downloaded / 1_048_576:.1f} MB",
+                                end="",
+                                flush=True,
+                            )
+            print()  # newline after progress line finishes
+            print(f"  Downloaded audiofile: {book_path}")
+            return book_path
+        except requests.RequestException as exc:
+            print(f"\n  Warning: audiofile download failed for {book.get('title') or 'Unknown'}: {exc}")
+            if book_path.exists():
+                book_path.unlink()  # remove incomplete file on failure
+            return None
+
+    async def _open_book(self, page: Page, book: dict[str, str]) -> bool:
+        book_id = book.get("book_id", "")
+        if not re.fullmatch(r"\d+", book_id):
+            print(f"  Warning: cannot open player for {book.get('title') or 'Unknown'}; invalid book ID.")
+            return False
+
+        book_card = page.locator(
+            "div.book", has=page.locator(f'a[data-bookid="{book_id}"]')
+        ).first
+        play_btn = book_card.locator("a.book__play-book-btn").first
+
+        try:
+            await book_card.wait_for(state="visible", timeout=10_000)
+            await play_btn.wait_for(state="attached", timeout=10_000)
+
+            async with page.expect_popup(timeout=15_000) as popup_info:
+                await play_btn.dispatch_event("click")
+
+            popup = await popup_info.value
+            await popup.wait_for_load_state("domcontentloaded", timeout=15_000)
+            print(f"  Opened audiobook player for {book.get('title') or 'Unknown'}.")
+
+            audio_el = popup.locator('audio#jp_audio_0[src*="stream.audiobooks.com"]')
+            await audio_el.wait_for(state="attached", timeout=15_000)
+
+            stream_url = await audio_el.get_attribute("src")
+            book["stream_url"] = stream_url or ""
+            print("Stream URL:", book.get("stream_url", ""), flush=True)
+            self._download_book(book)
+            return True
+        except PlaywrightTimeoutError as exc:
+            print(
+                f"  Warning: could not open the player for "
+                f"{book.get('title') or 'Unknown'}: {exc}"
+            )
+            return False
+
+    async def _click_if_exists(self, page: Page, selector: str) -> bool:
+        try:
+            # Check main page
+            loc = page.locator(selector).first
+            if await loc.count() > 0 and await loc.is_visible():
+                await loc.click(timeout=5_000)
+                return True
+            
+            # Check frames
+            for frame in page.frames:
+                if frame == page.main_frame: continue
+                try:
+                    loc = frame.locator(selector).first
+                    if await loc.count() > 0 and await loc.is_visible():
+                        await loc.click(timeout=5_000)
+                        return True
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return False
+
+
+    # ------------------------------------------------------------------
+    # Tagging
+    # ------------------------------------------------------------------
+
+    def _apply_tags(
+        self, path: Path, track: int, total: int, chapter_title: str, cover: Optional[Path]
+    ) -> None:
+        try:
+            title = self.metadata.get("title", "Unknown Title")
+            author = self.metadata.get("author", "Unknown Author")
+            narrator = self.metadata.get("narrator", "")
+
+            if path.suffix.lower() == ".m4a":
+                audio = MP4(str(path))
+                audio["\xa9nam"] = [chapter_title or f"{title} - Part {track}"]
+                audio["\xa9alb"] = [title]
+                audio["\xa9ART"] = [author]
+                audio["trkn"] = [(track, total)]
+                if narrator:
+                    audio["\xa9wrt"] = [narrator]
+                if cover:
+                    audio["covr"] = [MP4Cover(cover.read_bytes(), imageformat=MP4Cover.FORMAT_JPEG)]
+                audio.save()
+            else:
+                audio = MP3(str(path), ID3=ID3)
+                if audio.tags is None: audio.add_tags()
+                tags = audio.tags
+                tags.add(TIT2(encoding=3, text=chapter_title or f"{title} - Part {track}"))
+                tags.add(TALB(encoding=3, text=title))
+                tags.add(TPE1(encoding=3, text=author))
+                tags.add(TRCK(encoding=3, text=f"{track}/{total}"))
+                if narrator:
+                    tags.add(TPE2(encoding=3, text=narrator))
+                if cover:
+                    tags.add(APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=cover.read_bytes()))
+                audio.save()
+        except Exception as e:
+            print(f"    Warning: Tagging failed: {e}")
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _safe(s: str) -> str:
+    if not s: return "Unknown"
+    return re.sub(r'[\\/*?:"<>|]', "", s).strip()[:80]
 
 def _parse_selection(raw: str, count: int) -> Optional[list[int]]:
     """Parse numbers and ranges into a deduplicated list of 0-based indices."""
@@ -233,14 +446,22 @@ def _parse_selection(raw: str, count: int) -> Optional[list[int]]:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--out", default="./audiobooksdotcom_downloads")
+    parser.add_argument("--ffmpeg", help="Path to ffmpeg binary")
     parser.add_argument("--headless", action="store_true")
-    arguments = parser.parse_args()
+    args = parser.parse_args()
+
+    downloader = AudiobooksdotcomDownloader(args.out, ffmpeg=args.ffmpeg, headless=args.headless)
+
 
     try:
-        asyncio.run(AudiobooksdotcomLibrary(headless=arguments.headless).run())
-    except RuntimeError as exc:
-        print(f"Library listing stopped: {exc}")
+        asyncio.run(downloader.run())
+    except RuntimeError:
+        import traceback
+        traceback.print_exc()
     finally:
+        # Keep the window open (e.g. when double-clicking the standalone
+        # .exe) so warnings/errors in the output above stay visible.
         try:
             input("\nPress Enter to exit...")
         except EOFError:
