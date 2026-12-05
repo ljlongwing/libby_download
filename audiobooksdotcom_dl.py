@@ -314,9 +314,7 @@ class AudiobooksdotcomDownloader:
         print(f"stream ext {ext}", flush=True)
 
         book_dir = self._book_output_dir(book)
-
         book_path = book_dir / f"{_safe(book.get('title', ''))}{ext}"
-
         print(f"book_path {book_path}", flush=True)
 
         if book_path.exists():
@@ -358,11 +356,13 @@ class AudiobooksdotcomDownloader:
                 book_path.unlink()  # remove incomplete file on failure
             return None
 
-    async def _open_book(self, page: Page, book: dict[str, str]) -> bool:
+    async def _discover_stream_url(
+        self, page: Page, book: dict[str, str]
+    ) -> Optional[str]:
         book_id = book.get("book_id", "")
         if not re.fullmatch(r"\d+", book_id):
             print(f"  Warning: cannot open player for {book.get('title') or 'Unknown'}; invalid book ID.")
-            return False
+            return None
 
         book_card = page.locator(
             "div.book", has=page.locator(f'a[data-bookid="{book_id}"]')
@@ -382,18 +382,23 @@ class AudiobooksdotcomDownloader:
 
             audio_el = popup.locator('audio#jp_audio_0[src*="stream.audiobooks.com"]')
             await audio_el.wait_for(state="attached", timeout=15_000)
-
             stream_url = await audio_el.get_attribute("src")
-            book["stream_url"] = stream_url or ""
-            print("Stream URL:", book.get("stream_url", ""), flush=True)
-            self._download_book(book)
-            return True
+            print("Stream URL:", stream_url or "", flush=True)
+            return stream_url
         except PlaywrightTimeoutError as exc:
             print(
                 f"  Warning: could not open the player for "
                 f"{book.get('title') or 'Unknown'}: {exc}"
             )
+            return None
+
+    async def _open_book(self, page: Page, book: dict[str, str]) -> bool:
+        stream_url = await self._discover_stream_url(page, book)
+        if not stream_url:
             return False
+        book["stream_url"] = stream_url
+        self._download_book(book)
+        return True
 
     async def _click_if_exists(self, page: Page, selector: str) -> bool:
         try:
@@ -405,7 +410,8 @@ class AudiobooksdotcomDownloader:
             
             # Check frames
             for frame in page.frames:
-                if frame == page.main_frame: continue
+                if frame == page.main_frame:
+                    continue
                 try:
                     loc = frame.locator(selector).first
                     if await loc.count() > 0 and await loc.is_visible():
@@ -504,8 +510,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     downloader = AudiobooksdotcomDownloader(args.out, headless=args.headless)
-
-
     try:
         asyncio.run(downloader.run())
     except RuntimeError:
