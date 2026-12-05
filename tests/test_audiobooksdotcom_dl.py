@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from audiobooksdotcom_dl import (
     LIBRARY_URL,
     AudiobooksdotcomDownloader,
@@ -98,6 +100,41 @@ def test_download_cover_saves_to_book_subdirectory(tmp_path, monkeypatch):
     assert cover_path == tmp_path / "Murder for Christmas" / "coverArt.jpg"
     assert cover_path.read_bytes() == b"cover bytes"
     assert requested == [("https://covers.audiobooks.com/cover.jpg", 30)]
+
+
+def test_download_cover_uses_output_template(tmp_path, monkeypatch):
+    class _Response:
+        content = b"cover bytes"
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr("audiobooksdotcom_dl.requests.get", lambda *args, **kwargs: _Response())
+    output_template = str(tmp_path / "{service}" / "{author}" / "{title}_{book_id}")
+    downloader = AudiobooksdotcomDownloader(output_template)
+
+    cover_path = downloader._download_cover(
+        {
+            "title": "Murder for Christmas",
+            "author": "Francis Duncan",
+            "service": "Audiobooksdotcom",
+            "book_id": "321124",
+            "cover_url": "https://covers.audiobooks.com/cover.jpg",
+        }
+    )
+
+    assert cover_path == (
+        tmp_path
+        / "Audiobooksdotcom"
+        / "Francis Duncan"
+        / "Murder for Christmas_321124"
+        / "coverArt.jpg"
+    )
+
+
+def test_output_template_rejects_unknown_tag_with_valid_tags_list(tmp_path):
+    with pytest.raises(ValueError, match=r"Valid expression tags: \{title\}, \{author\}, \{service\}, \{book_id\}"):
+        AudiobooksdotcomDownloader(str(tmp_path / "{publisher}"))
 
 
 def test_open_book_hovers_and_opens_player_popup():

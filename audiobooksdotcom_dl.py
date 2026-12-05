@@ -8,6 +8,7 @@ import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
+from string import Formatter
 from typing import Optional
 from urllib.parse import urljoin, urlparse
 
@@ -22,6 +23,39 @@ BASE_URL = "https://www.audiobooks.com"
 LOGIN_URL = f"{BASE_URL}/login"
 LIBRARY_URL = f"{BASE_URL}/#my-books"
 SESSION_FILE = Path.home() / ".audiobooksdotcom_session.json"
+OUTPUT_TEMPLATE_TAGS = ("title", "author", "service", "book_id")
+
+
+def _output_template_tags(template: str) -> set[str]:
+    tags: set[str] = set()
+    try:
+        parts = list(Formatter().parse(template))
+    except ValueError as exc:
+        raise ValueError(f"Invalid --out expression: {exc}") from exc
+
+    for _, field_name, format_spec, conversion in parts:
+        if field_name is None:
+            continue
+        if field_name not in OUTPUT_TEMPLATE_TAGS:
+            valid_tags = ", ".join(f"{{{tag}}}" for tag in OUTPUT_TEMPLATE_TAGS)
+            raise ValueError(
+                f"Unknown --out expression tag {{{field_name}}}. "
+                f"Valid expression tags: {valid_tags}."
+            )
+        if format_spec or conversion:
+            raise ValueError(
+                "Use simple --out expression tags without conversions or format specs."
+            )
+        tags.add(field_name)
+    return tags
+
+
+def _validate_output_template_arg(template: str) -> str:
+    try:
+        _output_template_tags(template)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    return template
 
 
 class _OwnedBooksParser(HTMLParser):
@@ -56,6 +90,7 @@ class _OwnedBooksParser(HTMLParser):
                     "author": "",
                     "cover_url": "",
                     "stream_url": "",
+                    "service": "Audiobooksdotcom",
                 }
 
         if self._book is None:
@@ -118,10 +153,28 @@ class AudiobooksdotcomDownloader:
         ffmpeg: Optional[str] = None,
         headless: bool = False,
     ) -> None:
+        self.output_template = output_dir
+        self._output_template_tags = _output_template_tags(output_dir)
         self.output_dir = Path(output_dir)
-        self.output_dir.mkdir(parents=True, exist_ok=True)
+        if not self._output_template_tags:
+            self.output_dir.mkdir(parents=True, exist_ok=True)
         self.ffmpeg = ffmpeg
         self.headless = headless
+
+    def _book_output_dir(self, book: dict[str, str]) -> Path:
+        if self._output_template_tags:
+            values = {
+                tag: _safe(book.get(tag, "")) or "Unknown"
+                for tag in OUTPUT_TEMPLATE_TAGS
+            }
+            for tag, value in values.items():
+                if value in {".", ".."}:
+                    values[tag] = "Unknown"
+            book_dir = Path(self.output_template.format_map(values))
+        else:
+            book_dir = self.output_dir / _safe(book.get("title", ""))
+        book_dir.mkdir(parents=True, exist_ok=True)
+        return book_dir
 
     async def run(self) -> None:
         print("\n" + "=" * 60)
@@ -239,8 +292,7 @@ class AudiobooksdotcomDownloader:
             print(f"  Warning: no cover URL found for {book.get('title') or 'Unknown'}.")
             return None
 
-        book_dir = self.output_dir / _safe(book.get("title", ""))
-        book_dir.mkdir(parents=True, exist_ok=True)
+        book_dir = self._book_output_dir(book)
         cover_path = book_dir / "coverArt.jpg"
         if cover_path.exists():
             return cover_path
@@ -263,8 +315,7 @@ class AudiobooksdotcomDownloader:
         ext = PurePosixPath(urlparse(stream_url).path).suffix
         print(f"stream ext {ext}", flush=True)
 
-        book_dir = self.output_dir / _safe(book.get("title", ""))
-        book_dir.mkdir(parents=True, exist_ok=True)
+        book_dir = self._book_output_dir(book)
 
         book_path = book_dir / f"{_safe(book.get('title', ''))}{ext}"
 
@@ -446,7 +497,11 @@ def _parse_selection(raw: str, count: int) -> Optional[list[int]]:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--out", default="./audiobooksdotcom_downloads")
+    parser.add_argument(
+        "--out",
+        default="./audiobooksdotcom_downloads",
+        type=_validate_output_template_arg,
+    )
     parser.add_argument("--ffmpeg", help="Path to ffmpeg binary")
     parser.add_argument("--headless", action="store_true")
     args = parser.parse_args()
