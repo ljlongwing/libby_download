@@ -155,7 +155,9 @@ Using `python -m` is the safest way to run these commands on both Windows and Li
 Both tools share the same setup and follow the same basic flow; the differences are called out below.
 
 ### The Easy Way (Shortcuts)
-I have included "Start" scripts to make it easier to run each tool:
+**One launcher for everything:** double-click `start.bat` (Windows) or run `./start.sh` (Linux). It asks which service you want (Libby, Chirp or Fabuly) and how to lay out folders inside `MyBooks` — press Enter for the default `{title}`, or type e.g. `{author}/{title}` or `{service}/{author}/{title}`. Tokens: `{title}` `{author}` `{author_initial}` `{narrator}` `{service}` `{slug}` (the service's book id); Fabuly also has `{year}` `{decade}` `{genre}` `{language}` `{source}`. The same layout is available on every tool as `--template "..."`.
+
+The older per-tool scripts still work:
 
 - **Libby — Windows**: Double-click `start_windows.bat`.
 - **Libby — Linux**: Run `start_linux.sh`.

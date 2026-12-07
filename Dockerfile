@@ -24,7 +24,7 @@ COPY service/requirements.txt ./service/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt -r service/requirements.txt \
     && playwright install --with-deps chromium
 
-COPY libby_dl.py chirp_dl.py ./
+COPY libby_dl.py chirp_dl.py path_template.py ./
 COPY service/ ./service/
 RUN chmod +x ./service/entrypoint.sh
 

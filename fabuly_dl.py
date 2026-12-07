@@ -462,47 +462,7 @@ def safe_name(text: str) -> str:
     return text[:150] or "book"
 
 
-TEMPLATE_TOKENS = ("title", "author", "author_initial", "year", "decade",
-                   "genre", "language", "source", "narrator", "slug")
-_TOKEN_RE = re.compile(r"\{(\w+)\}")
-
-
-def render_path_template(template: str, meta: dict) -> Path:
-    """Turn a folder template like ``{author}/{title}`` into a relative Path.
-
-    Tokens come from ``meta`` (each value is sanitised).  ``/`` and ``\\``
-    split into sub-folders.  A path segment that renders empty (e.g.
-    ``{genre}`` for a LibriVox book) is dropped rather than left blank.
-    """
-    author = str(meta.get("author") or "")
-    year = re.sub(r"\D", "", str(meta.get("year") or ""))[:4]
-    tokens = {
-        "title": str(meta.get("title") or ""),
-        "author": author,
-        "author_initial": next((c.upper() for c in author if c.isalpha()), "#"),
-        "year": year,
-        "decade": (year[:3] + "0s") if len(year) == 4 else "",
-        "genre": str(meta.get("genre") or "").split(";")[0].strip(),
-        "language": str(meta.get("language") or ""),
-        "source": str(meta.get("source") or ""),
-        "narrator": str(meta.get("narrators") or meta.get("narrator") or "")
-                    .split(";")[0].strip(),
-        "slug": str(meta.get("slug") or meta.get("bookId")
-                    or (f"lv{meta['librivox_id']}" if "librivox_id" in meta else "")),
-    }
-    def _san(s: str) -> str:  # like safe_name but no "book" fallback
-        s = _UNSAFE.sub("", s or "").strip().strip(".")
-        return re.sub(r"\s+", " ", s)[:150]
-
-    segments = []
-    for seg in re.split(r"[\\/]+", template.strip()):
-        rendered = _TOKEN_RE.sub(lambda m: tokens.get(m.group(1), m.group(0)), seg)
-        clean = _san(rendered)
-        if clean:
-            segments.append(clean)
-    if not segments:
-        segments = [_san(tokens["title"]) or "book"]
-    return Path(*segments)
+from path_template import TEMPLATE_TOKENS, render_path_template  # noqa: E402,F401
 
 
 def _deslug(s: str) -> str:
@@ -987,7 +947,7 @@ class FabulyDownloader:
         book_dir = self.out_dir / render_path_template(
             self.path_template,
             {**book, "title": title, "author": author, "slug": f"lv:{lid}",
-             "source": "librivox"})
+             "source": "librivox", "service": "fabuly"})
         book_dir.mkdir(parents=True, exist_ok=True)
         print(f"    -> {book_dir}")
         cover = self._fetch_librivox_cover(secs, book_dir)
@@ -1077,7 +1037,7 @@ class FabulyDownloader:
         book_dir = self.out_dir / render_path_template(
             self.path_template,
             {**book, "title": title, "author": author, "slug": slug, "year": year,
-             "narrators": narrator, "source": book.get("source", "storefront")})
+             "narrators": narrator, "source": book.get("source", "storefront"), "service": "fabuly"})
         book_dir.mkdir(parents=True, exist_ok=True)
         print(f"    -> {book_dir}")
         cover = self._fetch_cover(slug, book_dir)

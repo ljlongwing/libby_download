@@ -46,6 +46,8 @@ from mutagen.id3 import APIC, COMM, TALB, TIT2, TIT3, TPE1, TPE2, TYER, TRCK, ID
 from mutagen.mp3 import MP3
 from playwright.async_api import BrowserContext, Page, Request, async_playwright
 
+from path_template import render_path_template
+
 # Where the Playwright browser session (cookies + localStorage) is persisted.
 SESSION_FILE = Path.home() / ".libby_session.json"
 LIBBY_URL = "https://libbyapp.com"
@@ -62,7 +64,9 @@ class LibbyDownloader:
         ffmpeg: Optional[str] = None,
         headless: bool = False,
         skip_minutes: float = 5.0,
+        path_template: str = "{title}",
     ) -> None:
+        self.path_template = path_template or "{title}"
         # self.output_dir starts as the base directory and is narrowed to
         # base/<Book Name>/ once the book's title is known (see
         # _download_selected_book()). self._base_output_dir is kept so a
@@ -363,7 +367,9 @@ class LibbyDownloader:
 
         # Nest this book's files under their own subfolder so multiple
         # downloads into the same --out don't pile up flat.
-        self.output_dir = self._base_output_dir / book_name
+        self.output_dir = self._base_output_dir / render_path_template(
+            self.path_template,
+            {**self.metadata, "title": book_name, "service": "libby", "slug": book.get("id", "")})
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
         await self._download_all(active, book_name)
@@ -3346,6 +3352,13 @@ def main() -> None:
         help="Minutes of audio to skip per batch when filling part gaps (default: 5.0)",
     )
     parser.add_argument(
+        "--template",
+        default="{title}",
+        metavar="TMPL",
+        help='Sub-folder layout under --out, e.g. "{author}/{title}" '
+        "(tokens: title author author_initial narrator service slug; default: {title})",
+    )
+    parser.add_argument(
         "--manage-cards",
         action="store_true",
         help="Open the browser to add/remove library cards, then exit "
@@ -3358,6 +3371,7 @@ def main() -> None:
         ffmpeg=args.ffmpeg,
         headless=args.headless,
         skip_minutes=args.skip_minutes,
+        path_template=args.template,
     )
     try:
         if args.manage_cards:

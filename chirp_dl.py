@@ -42,6 +42,8 @@ from mutagen.mp4 import MP4, MP4Cover
 from mutagen.mp3 import MP3
 from playwright.async_api import BrowserContext, Page, Request, async_playwright
 
+from path_template import render_path_template
+
 # Where the Playwright browser session (cookies + localStorage) is persisted.
 SESSION_FILE = Path.home() / ".chirp_session.json"
 CHIRP_URL = "https://www.chirpbooks.com"
@@ -57,7 +59,9 @@ class ChirpDownloader:
         output_dir: str,
         ffmpeg: Optional[str] = None,
         headless: bool = False,
+        path_template: str = "{title}",
     ) -> None:
+        self.path_template = path_template or "{title}"
         # self.output_dir starts as the base directory and is narrowed to
         # base/<Book Name>/ once the book's title is known (see
         # _download_selected_book()). self._base_output_dir is kept so a
@@ -260,7 +264,10 @@ class ChirpDownloader:
 
         # Nest this book's files under their own subfolder so multiple
         # downloads into the same --out don't pile up flat.
-        self.output_dir = self._base_output_dir / book_name
+        self.output_dir = self._base_output_dir / render_path_template(
+            self.path_template,
+            {**self.metadata, "title": book_name, "service": "chirp",
+             "slug": book.get("href", "").rstrip("/").rsplit("/", 1)[-1]})
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
         downloaded = await self._download_chapters(page, book_name)
@@ -963,9 +970,13 @@ if __name__ == "__main__":
     parser.add_argument("--out", default="./chirp_downloads")
     parser.add_argument("--ffmpeg", help="Path to ffmpeg binary")
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--template", default="{title}", metavar="TMPL",
+                        help='Sub-folder layout under --out, e.g. "{author}/{title}" '
+                             "(tokens: title author author_initial narrator service slug)")
     args = parser.parse_args()
 
-    downloader = ChirpDownloader(args.out, ffmpeg=args.ffmpeg, headless=args.headless)
+    downloader = ChirpDownloader(args.out, ffmpeg=args.ffmpeg, headless=args.headless,
+                                 path_template=args.template)
     try:
         asyncio.run(downloader.run())
     except Exception:
