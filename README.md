@@ -1,11 +1,12 @@
-# Audiobook Downloaders (Libby + Chirp + Fabuly)
+# Audiobook Tools (Libby + Chirp + Audiobooks.com + Fabuly)
 
 This repo contains a few related, standalone tools that are provided for **educational purposes only**. They are designed to demonstrate how web automation and network traffic analysis can be used to interact with web applications.
 
 *   **`libby_dl.py`** — downloads your borrowed audiobooks from **Libby** (libbyapp.com).
 *   **`chirp_dl.py`** — downloads your purchased audiobooks from **Chirp Books** (chirpbooks.com).
+*   **`audiobooksdotcom_dl.py`** — lists your owned audiobooks from **Audiobooks.com** (audiobooks.com); it does not download audio yet.
 *   **`fabuly_dl.py`** — downloads public-domain classic audiobooks from **Fabuly** (fabuly.io): ~435 Fabuly-hosted titles plus the ~19k LibriVox catalogue it bundles (audio streamed from archive.org). No login, no browser, no DRM — everything is public files.
-*   **`service/`** — an optional self-hosted web service that runs the Libby and Chirp tools automatically on a schedule (see below), so borrowing a book in Libby or owning one on Chirp gets it downloaded without you running anything by hand.
+*   **`service/`** — an optional self-hosted web service that runs the Libby and Chirp tools automatically on a schedule (see below), so borrowing a book in Libby or owning one on Chirp gets it downloaded without you running anything by hand. Audiobooks.com is CLI-only at this tiime.
 
 ### 🐳 Automated download service (Docker)
 
@@ -115,7 +116,7 @@ This is the "engine" that runs the downloader script.
 - **Linux**: Most Linux systems already have this. If not, run `sudo apt install python3 python3-pip` (on Ubuntu/Debian).
 
 ### Browser (Required)
-Both tools use a web browser in the background to talk to Libby or Chirp.
+The Libby, Chirp, and Audiobooks.com CLI tools use a web browser in the background.
 - It will automatically look for **Google Chrome**, **Microsoft Edge**, or **Brave Browser** on your computer.
 - If you don't have those, the tool will install its own "helper browser" during the setup step.
 
@@ -142,7 +143,7 @@ python -m pip install --upgrade pip
 # 2. Install the tools the script needs
 python -m pip install -r requirements.txt
 
-# 3. Install the "helper browser" that the scripts use to visit Libby/Chirp
+# 3. Install the "helper browser" that the scripts use to visit Libby, Chirp, or Audiobooks.com
 python -m playwright install chromium
 ```
 
@@ -152,7 +153,7 @@ Using `python -m` is the safest way to run these commands on both Windows and Li
 
 ## 3. How to Use the Downloaders
 
-Both tools share the same setup and follow the same basic flow; the differences are called out below.
+The browser-based CLI tools share the same setup and follow the same basic flow; the differences are called out below.
 
 ### The Easy Way (Shortcuts)
 I have included "Start" scripts to make it easier to run each tool:
@@ -161,8 +162,10 @@ I have included "Start" scripts to make it easier to run each tool:
 - **Libby — Linux**: Run `start_linux.sh`.
 - **Chirp — Windows**: Double-click `start_chirp.bat`.
 - **Chirp — Linux**: Run `start_chirp.sh`.
+- **Audiobooks.com — Windows**: Double-click `start_audiobooksdotcom.bat`.
+- **Audiobooks.com — Linux**: Run `start_audiobooksdotcom.sh`.
 
-These scripts automatically start the downloader and save your books into a folder named `MyBooks`. Each book gets its own subfolder inside `MyBooks` (named after the book title), so it's safe to use the same `MyBooks` folder for both tools. They also keep the window open at the end so you can read any messages.
+The Libby and Chirp launchers save books into a folder named `MyBooks`, with a subfolder for each title. The Audiobooks.com utility lists owned titles only. The launchers keep the window open at the end so you can read any messages.
 
 ### The Manual Way (Terminal)
 If you prefer to run it yourself or want to use special options:
@@ -170,23 +173,27 @@ If you prefer to run it yourself or want to use special options:
 ```bash
 python libby_dl.py --out "./MyBooks"
 python chirp_dl.py --out "./MyBooks"
+python audiobooksdotcom_dl.py
 ```
 *(Remember to use `python3` instead of `python` if you are on Linux!)*
 
-- A browser window will pop up and take you to **libbyapp.com** or **chirpbooks.com**.
-- Log in just like you usually do (library card + PIN for Libby; your account for Chirp).
+- A browser window will pop up and take you to **libbyapp.com**, **chirpbooks.com**, or **audiobooks.com**.
+- Log in just like you usually do (library card + PIN for Libby; your account for Chirp or Audiobooks.com).
 - Once you see your shelf/library, go back to your terminal window and **press the Enter key**.
 - **Good news!** The tool will now remember your login. You won't have to do this again.
 
-### Step 2: Picking a book
-Every time you run a script after that, it will:
+### Step 2: Picking a book (Libby and Chirp)
+Every time you run either downloader, it will:
 1. Show you a list of the audiobooks in your Libby shelf or Chirp library.
 2. Ask you to type a number (like `1` or `2`) to pick the book you want.
 3. Start the download process!
 
+The Audiobooks.com utility lists the titles in **My Library** but does not download audio yet.
+
 ### Step 3: Let it work
 - **Libby**: the script "scans" through the book in the background, "fast-forwarding" to trigger every audio request, then downloads and stitches the resulting files together with a `.cue` file for chapters.
 - **Chirp**: the script reads the chapter list straight from the book's page, then downloads each chapter individually (Chirp already delivers audiobooks as one file per chapter, so there's no splitting step). You'll see a line printed for each chapter as it downloads.
+- **Audiobooks.com**: the script lists only purchased books; it does not save audio files yet.
 
 ---
 
@@ -195,8 +202,9 @@ Every time you run a script after that, it will:
 - **Headless Mode**: If you don't want to see the browser window pop up every time, add `--headless` to the command:
   `python libby_dl.py --out "./MyBooks" --headless`
   `python chirp_dl.py --out "./MyBooks" --headless`
+  `python audiobooksdotcom_dl.py --headless`
 - **Missing Chapters (Libby)**: If you find that the chapters aren't being split, make sure you have **FFmpeg** installed (see Step 1). This doesn't apply to Chirp — its chapters are already separate files.
-- **Session Files**: If you ever want a tool to "forget" your login, delete `.libby_session.json` or `.chirp_session.json` from your user folder.
+- **Session Files**: If you ever want a tool to "forget" your login, delete `.libby_session.json`, `.chirp_session.json`, or `.audiobooksdotcom_session.json` from your user folder.
 
 ---
 
@@ -213,6 +221,9 @@ Every time you run a script after that, it will:
 2. **Reading the chapter list**: It opens the book's player page and reads the exact chapter list (names, lengths) directly from the page — no guessing or fast-forwarding needed.
 3. **Downloading**: For each chapter, it selects it in the player and starts playback just long enough to capture that chapter's complete audio file.
 4. **Organizing**: It tags each chapter file with the title, author, narrator, and cover art, and writes both a `.cue` file and a plain-text chapter list.
+
+### Audiobooks.com
+The CLI opens the login page when needed, saves a separate browser session, and lists only book cards nested inside `#my-books`. Recommended books elsewhere on the page are excluded. It does not extract or download audio.
 
 ### Fabuly
 1. **Finding the book**: It merges Fabuly's public catalogue index with the bundled `librivox.db` (the ~19k list the app itself ships) into one ~19,500-title catalogue, cached locally so the browser opens instantly next time. You search it (title / author / genre / language) in the GUI or text browser and pick a book.

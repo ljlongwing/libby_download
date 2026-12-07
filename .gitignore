@@ -28,4 +28,9 @@ release_assets/
 .DS_Store
 Thumbs.db
 *.log
+
+# --- Agent Files ---
 CLAUDE.md
+GEMINI.md
+AGENTS.md
+.aider*
