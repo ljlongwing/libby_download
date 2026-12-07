@@ -16,12 +16,14 @@ echo ===========================================
 echo   1. Libby   (library loans)
 echo   2. Chirp   (purchased books)
 echo   3. Fabuly  (free public-domain classics)
+echo   4. CloudLibrary (library loans)
 echo.
 set "CHOICE="
-set /p "CHOICE=Pick a service [1-3]: "
+set /p "CHOICE=Pick a service [1-4]: "
 if "%CHOICE%"=="1" set "TOOL=libby_dl.py"
 if "%CHOICE%"=="2" set "TOOL=chirp_dl.py"
 if "%CHOICE%"=="3" set "TOOL=fabuly_dl.py"
+if "%CHOICE%"=="4" set "TOOL=cloudlibrary_dl.py"
 if not defined TOOL (
     echo Invalid choice.
     pause

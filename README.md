@@ -1,9 +1,10 @@
-# Audiobook Downloaders (Libby + Chirp + Fabuly)
+# Audiobook Downloaders (Libby + Chirp + CloudLibrary + Fabuly)
 
 This repo contains a few related, standalone tools that are provided for **educational purposes only**. They are designed to demonstrate how web automation and network traffic analysis can be used to interact with web applications.
 
 *   **`libby_dl.py`** — downloads your borrowed audiobooks from **Libby** (libbyapp.com).
 *   **`chirp_dl.py`** — downloads your purchased audiobooks from **Chirp Books** (chirpbooks.com).
+*   **`cloudlibrary_dl.py`** — downloads your borrowed audiobooks from **CloudLibrary** (yourcloudlibrary.com). On first run it asks for your library ID (the part after `/library/` in your library's CloudLibrary address, e.g. `pueblo`), then you log in once in the browser. Run: `python cloudlibrary_dl.py --out "./MyBooks"`.
 *   **`fabuly_dl.py`** — downloads public-domain classic audiobooks from **Fabuly** (fabuly.io): ~435 Fabuly-hosted titles plus the ~19k LibriVox catalogue it bundles (audio streamed from archive.org). No login, no browser, no DRM — everything is public files.
 *   **`service/`** — an optional self-hosted web service that runs the Libby and Chirp tools automatically on a schedule (see below), so borrowing a book in Libby or owning one on Chirp gets it downloaded without you running anything by hand.
 
@@ -155,7 +156,7 @@ Using `python -m` is the safest way to run these commands on both Windows and Li
 Both tools share the same setup and follow the same basic flow; the differences are called out below.
 
 ### The Easy Way (Shortcuts)
-**One launcher for everything:** double-click `start.bat` (Windows) or run `./start.sh` (Linux). It asks which service you want (Libby, Chirp or Fabuly) and how to lay out folders inside `MyBooks` — press Enter for the default `{title}`, or type e.g. `{author}/{title}` or `{service}/{author}/{title}`. Tokens: `{title}` `{author}` `{author_initial}` `{narrator}` `{service}` `{slug}` (the service's book id); Fabuly also has `{year}` `{decade}` `{genre}` `{language}` `{source}`. The same layout is available on every tool as `--template "..."`.
+**One launcher for everything:** double-click `start.bat` (Windows) or run `./start.sh` (Linux). It asks which service you want (Libby, Chirp, Fabuly or CloudLibrary) and how to lay out folders inside `MyBooks` — press Enter for the default `{title}`, or type e.g. `{author}/{title}` or `{service}/{author}/{title}`. Tokens: `{title}` `{author}` `{author_initial}` `{narrator}` `{service}` `{slug}` (the service's book id); Fabuly also has `{year}` `{decade}` `{genre}` `{language}` `{source}`. The same layout is available on every tool as `--template "..."`.
 
 The older per-tool scripts still work:
 
@@ -215,6 +216,11 @@ Every time you run a script after that, it will:
 2. **Reading the chapter list**: It opens the book's player page and reads the exact chapter list (names, lengths) directly from the page — no guessing or fast-forwarding needed.
 3. **Downloading**: For each chapter, it selects it in the player and starts playback just long enough to capture that chapter's complete audio file.
 4. **Organizing**: It tags each chapter file with the title, author, narrator, and cover art, and writes both a `.cue` file and a plain-text chapter list.
+
+### CloudLibrary
+1. **Listing loans**: It reads your current loans from the same data the "My Books" page uses.
+2. **Reading the playlist**: It opens the book in the CloudLibrary player, which asks the audiobook distributor (Findaway) for the book's details and a list of MP3 files — the tool simply records those two answers. No fast-forwarding needed.
+3. **Downloading**: Each MP3 (one per chapter) is downloaded, tagged with title, author, narrator and cover art, and listed in a `.cue` file.
 
 ### Fabuly
 1. **Finding the book**: It merges Fabuly's public catalogue index with the bundled `librivox.db` (the ~19k list the app itself ships) into one ~19,500-title catalogue, cached locally so the browser opens instantly next time. You search it (title / author / genre / language) in the GUI or text browser and pick a book.

@@ -13,12 +13,14 @@ echo "==========================================="
 echo "  1. Libby   (library loans)"
 echo "  2. Chirp   (purchased books)"
 echo "  3. Fabuly  (free public-domain classics)"
+echo "  4. CloudLibrary (library loans)"
 echo ""
-read -rp "Pick a service [1-3]: " choice
+read -rp "Pick a service [1-4]: " choice
 case "$choice" in
     1) tool=libby_dl.py ;;
     2) tool=chirp_dl.py ;;
     3) tool=fabuly_dl.py ;;
+    4) tool=cloudlibrary_dl.py ;;
     *) echo "Invalid choice."; exit 1 ;;
 esac
 
